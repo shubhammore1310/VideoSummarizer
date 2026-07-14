@@ -1,0 +1,8 @@
+downloads/*
+outputs/*
+models/*
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env

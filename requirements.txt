@@ -1,0 +1,9 @@
+yt-dlp
+faster-whisper
+ffmpeg-python
+ollama
+tqdm
+rich
+python-dotenv
+browser-cookie3
+
