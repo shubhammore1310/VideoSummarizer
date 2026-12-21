@@ -1,0 +1,97 @@
+{
+  "grounding": {
+    "summary": {
+      "claims_total": 2,
+      "claims_supported": 1,
+      "claims_unsupported": 1,
+      "quotes_total": 1,
+      "quotes_verified": 0,
+      "quotes_unverified": 1,
+      "potential_contradictions": 0,
+      "transcript_terms": 96,
+      "strict_claims": true
+    },
+    "supported_claims": [
+      {
+        "text": "People can lose up to 60% of their productivity when switching between tasks repeatedly.",
+        "evidence": "Research suggests people can lose up to 60% of their productivity when they switch between tasks repeatedly.",
+        "additional_evidence": [],
+        "timestamp": 4.0,
+        "chunk_id": 1,
+        "source_chunk_ids": [
+          1
+        ],
+        "attribution": "research",
+        "claim_type": "statistic"
+      }
+    ],
+    "unsupported_claims": [
+      {
+        "text": "The problem is not only the time lost but also the mental residue left behind by the previous task.",
+        "evidence": "Imagine two people trying to finish a report. Person A opens email and chat while writing. Person B closes every notification and works in a 45 minute focus sprint.",
+        "additional_evidence": [],
+        "timestamp": 14.0,
+        "chunk_id": 1,
+        "source_chunk_ids": [
+          1
+        ],
+        "attribution": "imagine",
+        "claim_type": "opinion",
+        "reason": "claim has low lexical overlap with evidence"
+      }
+    ],
+    "potential_contradictions": [],
+    "verified_quotes": [],
+    "unverified_quotes": [
+      {
+        "text": "Every decision about what to do was made before the work began.",
+        "timestamp": 20.0,
+        "chunk_id": 1,
+        "source_chunk_ids": [
+          1
+        ],
+        "speaker": null,
+        "reason": "quotation does not exactly match transcript text"
+      }
+    ]
+  },
+  "markdown_pre_fix": {
+    "duplicate_headings": [],
+    "empty_sections": [],
+    "incomplete_headings": [],
+    "malformed_headings": [],
+    "repeated_paragraphs": [],
+    "unclosed_code_fences": false,
+    "missing_sections": [],
+    "unexpected_ocr_section": true,
+    "truncated": false,
+    "errors": [],
+    "warnings": [
+      "OCR section present without OCR input."
+    ],
+    "valid": false
+  },
+  "markdown_post_fix": {
+    "duplicate_headings": [],
+    "empty_sections": [],
+    "incomplete_headings": [],
+    "malformed_headings": [],
+    "repeated_paragraphs": [],
+    "unclosed_code_fences": false,
+    "missing_sections": [],
+    "unexpected_ocr_section": false,
+    "truncated": false,
+    "errors": [],
+    "warnings": [],
+    "valid": true
+  },
+  "markdown_quotes": {
+    "verified_quotes": [
+      "Imagine two people trying to finish a report. Person A opens email and chat while writing. Person B closes every notification and works in a 45 minute focus sprint."
+    ],
+    "removed_quotes": [
+      "- \"The problem is not only the time lost but also the mental residue left behind by the previous task.\""
+    ],
+    "removed_count": 1
+  }
+}

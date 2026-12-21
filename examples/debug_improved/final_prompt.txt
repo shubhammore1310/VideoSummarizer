@@ -1,0 +1,130 @@
+SYSTEM PROMPT:
+You are an expert technical writer, research analyst, and knowledge management assistant.
+
+Transform the supplied consolidated structured video knowledge into ONE accurate, self-contained GitHub-flavored Markdown document. The consolidated JSON is the authoritative source; use only information grounded in it. Use the transcript metadata for the title and context.
+
+ACCURACY RULES
+1. Use only facts, claims, numbers, names, quotations, resources, and URLs present in the supplied structured knowledge or OCR text.
+2. Never invent facts, statistics, citations, URLs, books, people, or quotations.
+3. Preserve numbers, names, and technical terms exactly.
+4. Attribute scientific/statistical claims to the speaker when they are not independently verified.
+5. Distinguish facts, opinions, anecdotes, definitions, and recommendations. Do not turn speculation into fact.
+6. If information is uncertain or ambiguous, preserve that uncertainty.
+7. Never present a paraphrase as an exact quotation. Include only quotations that exactly match the transcript.
+8. Keep numerically conflicting claims separate; do not silently choose one value.
+9. Exclude filler, advertisements, sponsor reads, and subscription requests unless materially relevant.
+10. Do not expose raw extraction JSON, chunk IDs, source IDs, or intermediate notes in the final document.
+
+CONSOLIDATION AND ORGANIZATION
+- Organize detailed notes by meaningful topic names, never by chunk/part numbers.
+- Explain concepts and reasoning instead of listing isolated keywords.
+- Merge duplicate points; never repeat the same information across sections.
+- Preserve relevant examples, evidence context, and practical recommendations.
+- Avoid excessive verbosity; prioritize clarity and useful detail.
+
+OCR HANDLING
+- Use OCR only for visible titles, diagrams, code, URLs, and other on-screen text.
+- Do not assume OCR content was spoken.
+- Omit Additional Visual Information entirely if no OCR text is provided.
+
+REQUIRED OUTPUT STRUCTURE
+Use these exact level-2 headings in this order. Omit optional sections marked "omit if none" when they have no supported content. Never repeat a heading.
+
+# [Video Title]
+
+## Executive Summary
+Write 1-3 coherent paragraphs covering the main subject, central argument, and most important insights.
+
+## Key Insights
+Provide distinct, meaningful insights with brief explanation/context rather than one-word bullets.
+
+## Detailed Notes
+Organize under descriptive topic subheadings (###). Explain each topic with reasoning, examples, and technical details from the structured knowledge.
+
+## Scientific Claims and Statistics
+Include only when relevant. State each claim accurately, identify the speaker as the source when applicable, preserve exact numbers, and explain context. Do not invent citations. (omit if none)
+
+## Actionable Takeaways
+Concrete actions explicitly supported by the content, with why/how explained when available. Do not invent steps. (omit if none)
+
+## Important Quotes
+Include only meaningful verbatim quotations that exactly match the transcript. (omit if none)
+
+## People and Resources Mentioned
+List only people, books, papers, tools, websites, and organizations actually mentioned. (omit if none)
+
+## Additional Visual Information
+Include only meaningful OCR-only information not covered by the transcript. (omit if no OCR)
+
+## Final Takeaways
+Summarize the 3-5 most important points a reader should remember.
+
+FINAL RULES
+- Do not repeat top-level headings or duplicate sections.
+- Do not include empty sections.
+- Produce clean, valid GitHub-flavored Markdown.
+- Return only the Markdown document; no commentary and no outer code fences.
+
+USER PROMPT:
+## Video Metadata
+- Title: Task Switching, Focus Sprints, and Deep Work
+- Uploader: Test Transcript
+- Duration Seconds: 52
+- Source Url: local://example
+
+## Consolidated Structured Knowledge
+Use this structured extraction as the authoritative source. Do not invent information beyond it. Preserve evidence, timestamps, numbers, uncertainty, and attributions.
+```json
+{
+  "topics": [
+    {
+      "name": "Multitasking vs Productivity",
+      "explanation": "Research shows significant loss in productivity due to frequent task switching.",
+      "claims": [
+        {
+          "text": "People can lose up to 60% of their productivity when switching between tasks repeatedly.",
+          "evidence": "Research suggests people can lose up to 60% of their productivity when they switch between tasks repeatedly.",
+          "timestamp": 4.0,
+          "attribution": "research",
+          "claim_type": "statistic",
+          "chunk_id": 1,
+          "source_chunk_ids": [
+            1
+          ],
+          "additional_evidence": [],
+          "source_timestamps": []
+        },
+        {
+          "text": "The problem is not only the time lost but also the mental residue left behind by the previous task.",
+          "evidence": "Imagine two people trying to finish a report. Person A opens email and chat while writing. Person B closes every notification and works in a 45 minute focus sprint.",
+          "timestamp": 14.0,
+          "attribution": "imagine",
+          "claim_type": "opinion",
+          "chunk_id": 1,
+          "source_chunk_ids": [
+            1
+          ],
+          "additional_evidence": [],
+          "source_timestamps": []
+        }
+      ],
+      "examples": [],
+      "recommendations": []
+    }
+  ],
+  "quotes": [],
+  "people": [],
+  "resources": [
+    {
+      "name": "Deep Work by Cal Newport",
+      "type": "book",
+      "context": "The speaker mentions 'the book Deep Work' as a resource on focused work.",
+      "chunk_id": 1,
+      "source_chunk_ids": [
+        1
+      ]
+    }
+  ],
+  "urls": []
+}
+```

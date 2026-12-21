@@ -1,0 +1,62 @@
+{
+  "topics": [
+    {
+      "name": "Multitasking vs Productivity",
+      "explanation": "Research shows significant loss in productivity due to frequent task switching.",
+      "claims": [
+        {
+          "text": "People can lose up to 60% of their productivity when switching between tasks repeatedly.",
+          "evidence": "Research suggests people can lose up to 60% of their productivity when they switch between tasks repeatedly.",
+          "timestamp": 4.0,
+          "attribution": "research",
+          "claim_type": "statistic",
+          "chunk_id": 1,
+          "source_chunk_ids": [
+            1
+          ],
+          "additional_evidence": [],
+          "source_timestamps": []
+        },
+        {
+          "text": "The problem is not only the time lost but also the mental residue left behind by the previous task.",
+          "evidence": "Imagine two people trying to finish a report. Person A opens email and chat while writing. Person B closes every notification and works in a 45 minute focus sprint.",
+          "timestamp": 14.0,
+          "attribution": "imagine",
+          "claim_type": "opinion",
+          "chunk_id": 1,
+          "source_chunk_ids": [
+            1
+          ],
+          "additional_evidence": [],
+          "source_timestamps": []
+        }
+      ],
+      "examples": [],
+      "recommendations": []
+    }
+  ],
+  "quotes": [
+    {
+      "text": "Every decision about what to do was made before the work began.",
+      "timestamp": 20.0,
+      "speaker": null,
+      "chunk_id": 1,
+      "source_chunk_ids": [
+        1
+      ]
+    }
+  ],
+  "people": [],
+  "resources": [
+    {
+      "name": "Deep Work by Cal Newport",
+      "type": "book",
+      "context": "The speaker mentions 'the book Deep Work' as a resource on focused work.",
+      "chunk_id": 1,
+      "source_chunk_ids": [
+        1
+      ]
+    }
+  ],
+  "urls": []
+}

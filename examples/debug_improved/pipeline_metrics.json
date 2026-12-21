@@ -1,0 +1,30 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "num_chunks": 1,
+  "extraction_successes": 1,
+  "extraction_failures": 0,
+  "extraction_retries": 0,
+  "consolidation_calls": 0,
+  "llm_requests": 2,
+  "llm_request_durations_s": [
+    53.799,
+    108.174
+  ],
+  "input_tokens_total": 2163,
+  "output_tokens_total": 1151,
+  "truncated_responses": 0,
+  "regeneration_attempts": 0,
+  "merged_duplicate_claims": 0,
+  "merged_duplicate_topics": 0,
+  "extracted_claims": 2,
+  "consolidated_claims": 2,
+  "unsupported_claims": 1,
+  "unverified_quotes": 1,
+  "provider": "huggingface-local",
+  "summarization_duration_s": 178.237,
+  "providers_fallback": 2,
+  "merged_duplicate_quotes": 0,
+  "merged_duplicate_people": 0,
+  "merged_duplicate_resources": 0,
+  "merged_duplicate_urls": 0
+}

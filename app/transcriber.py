@@ -14,6 +14,33 @@ class TranscriptResult:
     transcript_path: Path
 
 
+def load_transcript(transcript_path: Path) -> TranscriptResult | None:
+    transcript_path = Path(transcript_path)
+
+    if not transcript_path.exists() or transcript_path.stat().st_size == 0:
+        return None
+
+    lines = transcript_path.read_text(encoding="utf-8").splitlines()
+    texts: list[str] = []
+
+    for line in lines:
+        if "] " not in line:
+            continue
+        text = line.split("] ", 1)[1].strip()
+        if text:
+            texts.append(text)
+
+    if not texts:
+        return None
+
+    return TranscriptResult(
+        text=" ".join(texts),
+        language="unknown",
+        language_probability=0.0,
+        transcript_path=transcript_path,
+    )
+
+
 class Transcriber:
     def __init__(
         self,
@@ -25,6 +52,7 @@ class Transcriber:
             model_name,
             device=device,
             compute_type=compute_type,
+            download_root="models",
         )
 
     def transcribe(

@@ -1,0 +1,11 @@
+# Optional dependencies not installed by default to avoid unnecessary downloads.
+# Install only the features you need:
+#
+# Semantic deduplication (all-MiniLM-L6-v2 is loaded lazily on first use):
+#   pip install sentence-transformers
+#
+# Optional local backends:
+#   pip install vllm                 # GPU vLLM backend
+#   pip install llama-cpp-python     # GGUF llama.cpp backend
+#   pip install bitsandbytes         # 4-bit/8-bit Transformers quantization on CUDA
+sentence-transformers>=3.0.0

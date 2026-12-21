@@ -22,6 +22,9 @@ def extract_audio(
 
     audio_path = output_dir / f"{video_path.stem}.wav"
 
+    if audio_path.exists() and audio_path.stat().st_size > 0:
+        return audio_path
+
     cmd = [
         "ffmpeg",
         "-y",
