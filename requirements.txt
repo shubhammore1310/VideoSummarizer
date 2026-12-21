@@ -1,0 +1,18 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+yt-dlp>=2025.1.1
+faster-whisper>=1.1.0
+ffmpeg-python>=0.2.0
+ollama>=0.4.0
+tqdm>=4.66.0
+rich>=13.0.0
+python-dotenv>=1.0.0
+browser-cookie3>=0.19.0
+secretstorage>=3.5.0
+keyring>=25.7.0
+certifi>=2024.0.0
+transformers>=4.45.0
+torch>=2.2.0
+torchvision>=0.17.0
+torchaudio>=2.2.0
+pydantic>=2.0.0
+pytest>=8.0.0

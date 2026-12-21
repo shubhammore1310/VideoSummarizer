@@ -1,0 +1,167 @@
+{
+  "transcript": "benchmarks/example_transcript.txt",
+  "runs": {
+    "baseline": {
+      "markdown_path": "examples/baseline_example.md",
+      "quality": {
+        "structure": {
+          "valid_after_validation": false,
+          "errors": 1,
+          "warnings": 2,
+          "duplicate_headings": 0,
+          "empty_sections": 1,
+          "malformed_headings": 0,
+          "unclosed_code_fences": false,
+          "missing_sections": [
+            "Key Insights",
+            "Final Takeaways"
+          ],
+          "truncated": false
+        },
+        "redundancy": {
+          "repeated_paragraphs": 0,
+          "duplicate_headings": 0,
+          "duplicate_sentence_ratio": 0.0
+        },
+        "factual_consistency_heuristics": {
+          "numeric_support_ratio": 1.0,
+          "supported_numbers": [
+            "60"
+          ],
+          "unsupported_numbers": [],
+          "key_term_coverage_ratio": 0.7,
+          "key_terms_checked": 30
+        },
+        "context_preservation": {
+          "markdown_content_term_count": 156,
+          "transcript_content_term_count": 96,
+          "transcript_line_count": 10,
+          "transcript_line_hits_ignored": 0,
+          "markdown_nonempty_lines": 38,
+          "source_number_count": 13
+        },
+        "quote_accuracy": {
+          "quotes_found": 2,
+          "quotes_verified_exact": 2,
+          "quote_accuracy_ratio": 1.0
+        },
+        "entity_accuracy_heuristics": {
+          "capitalized_entities_found": 16,
+          "entities_supported_by_transcript_tokens": 8,
+          "entity_support_ratio": 0.5,
+          "unsupported_entities": [
+            "Actionable Takeaways",
+            "Detailed Notes",
+            "Executive Summary\nThe",
+            "Focused Sprint Example",
+            "Important Quotes",
+            "Key Points",
+            "Tools Mentioned",
+            "Transcript Appendix"
+          ]
+        },
+        "generation_latency_s": null,
+        "note": "Metrics are deterministic heuristics over the transcript and Markdown; they do not replace human review or semantic LLM judging."
+      },
+      "performance": {}
+    },
+    "improved": {
+      "markdown_path": "examples/improved_example.md",
+      "quality": {
+        "structure": {
+          "valid_after_validation": true,
+          "errors": 0,
+          "warnings": 0,
+          "duplicate_headings": 0,
+          "empty_sections": 0,
+          "malformed_headings": 0,
+          "unclosed_code_fences": false,
+          "missing_sections": [],
+          "truncated": false
+        },
+        "redundancy": {
+          "repeated_paragraphs": 0,
+          "duplicate_headings": 0,
+          "duplicate_sentence_ratio": 0.0
+        },
+        "factual_consistency_heuristics": {
+          "numeric_support_ratio": 1.0,
+          "supported_numbers": [
+            "45",
+            "60"
+          ],
+          "unsupported_numbers": [],
+          "key_term_coverage_ratio": 0.6,
+          "key_terms_checked": 30
+        },
+        "context_preservation": {
+          "markdown_content_term_count": 216,
+          "transcript_content_term_count": 96,
+          "transcript_line_count": 10,
+          "transcript_line_hits_ignored": 0,
+          "markdown_nonempty_lines": 30,
+          "source_number_count": 13
+        },
+        "quote_accuracy": {
+          "quotes_found": 1,
+          "quotes_verified_exact": 1,
+          "quote_accuracy_ratio": 1.0
+        },
+        "entity_accuracy_heuristics": {
+          "capitalized_entities_found": 23,
+          "entities_supported_by_transcript_tokens": 7,
+          "entity_support_ratio": 0.3043,
+          "unsupported_entities": [
+            "Actionable Takeaways",
+            "Concept Introduction",
+            "Deep Work Concept",
+            "Detailed Notes",
+            "Executive Summary\n\nThis",
+            "Explore Cal Newport",
+            "Final Takeaways",
+            "Focus Sprint Strategy",
+            "Implement Focus Sprints",
+            "Important Quotes",
+            "Key Insights",
+            "Productivity Loss",
+            "Reduce Task Switching",
+            "Scientific Claims",
+            "Study Deep Work",
+            "Task Switching Impact"
+          ]
+        },
+        "generation_latency_s": 178.237,
+        "note": "Metrics are deterministic heuristics over the transcript and Markdown; they do not replace human review or semantic LLM judging."
+      },
+      "performance": {
+        "model": "Qwen/Qwen2.5-1.5B-Instruct",
+        "backend": null,
+        "device": null,
+        "precision": null,
+        "provider": "huggingface-local",
+        "num_chunks": 1,
+        "llm_requests": 2,
+        "llm_inference_time_s": 161.973,
+        "summarization_duration_s": 178.237,
+        "pipeline_total_duration_s": null,
+        "input_tokens_total": 2163,
+        "output_tokens_total": 1151,
+        "tokens_per_second": 7.106,
+        "peak_ram_mb": null,
+        "peak_vram_mb": null,
+        "extraction_retries": 0,
+        "final_structured_retries": null,
+        "final_format": null,
+        "api_or_provider_fallbacks": 2,
+        "num_chunks_metric": 1,
+        "extracted_claims": 2,
+        "consolidated_claims": 2,
+        "merged_duplicate_claims": 0,
+        "semantic_merged_claims": 0,
+        "unsupported_claims": 1,
+        "unverified_quotes": 1
+      }
+    }
+  },
+  "note": "Heuristic quality metrics are deterministic and should be reviewed manually; performance metrics are only reported when measured metrics files are supplied."
+}

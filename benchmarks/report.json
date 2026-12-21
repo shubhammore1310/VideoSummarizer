@@ -1,0 +1,258 @@
+{
+  "candidate": {
+    "structure": {
+      "valid_after_validation": true,
+      "errors": 0,
+      "warnings": 0,
+      "duplicate_headings": 0,
+      "empty_sections": 0,
+      "malformed_headings": 0,
+      "unclosed_code_fences": false,
+      "missing_sections": [],
+      "truncated": false
+    },
+    "redundancy": {
+      "repeated_paragraphs": 0,
+      "duplicate_headings": 0,
+      "duplicate_sentence_ratio": 0.0
+    },
+    "factual_consistency_heuristics": {
+      "numeric_support_ratio": 1.0,
+      "supported_numbers": [
+        "45",
+        "60"
+      ],
+      "unsupported_numbers": [],
+      "key_term_coverage_ratio": 0.4667,
+      "key_terms_checked": 30
+    },
+    "context_preservation": {
+      "markdown_content_term_count": 216,
+      "transcript_content_term_count": 96,
+      "transcript_line_count": 10,
+      "transcript_line_hits_ignored": 0,
+      "markdown_nonempty_lines": 30,
+      "source_number_count": 13
+    },
+    "quote_accuracy": {
+      "quotes_found": 1,
+      "quotes_verified_exact": 1,
+      "quote_accuracy_ratio": 1.0
+    },
+    "entity_accuracy_heuristics": {
+      "capitalized_entities_found": 23,
+      "entities_supported_by_transcript_tokens": 7,
+      "entity_support_ratio": 0.3043,
+      "unsupported_entities": [
+        "Actionable Takeaways",
+        "Concept Introduction",
+        "Deep Work Concept",
+        "Detailed Notes",
+        "Executive Summary\n\nThis",
+        "Explore Cal Newport",
+        "Final Takeaways",
+        "Focus Sprint Strategy",
+        "Implement Focus Sprints",
+        "Important Quotes",
+        "Key Insights",
+        "Productivity Loss",
+        "Reduce Task Switching",
+        "Scientific Claims",
+        "Study Deep Work",
+        "Task Switching Impact"
+      ]
+    },
+    "generation_latency_s": 178.24,
+    "note": "Metrics are deterministic heuristics over the transcript and Markdown; they do not replace human review or semantic LLM judging."
+  },
+  "baseline": {
+    "structure": {
+      "valid_after_validation": false,
+      "errors": 1,
+      "warnings": 2,
+      "duplicate_headings": 0,
+      "empty_sections": 1,
+      "malformed_headings": 0,
+      "unclosed_code_fences": false,
+      "missing_sections": [
+        "Key Insights",
+        "Final Takeaways"
+      ],
+      "truncated": false
+    },
+    "redundancy": {
+      "repeated_paragraphs": 0,
+      "duplicate_headings": 0,
+      "duplicate_sentence_ratio": 0.0
+    },
+    "factual_consistency_heuristics": {
+      "numeric_support_ratio": 1.0,
+      "supported_numbers": [
+        "60"
+      ],
+      "unsupported_numbers": [],
+      "key_term_coverage_ratio": 0.6333,
+      "key_terms_checked": 30
+    },
+    "context_preservation": {
+      "markdown_content_term_count": 156,
+      "transcript_content_term_count": 96,
+      "transcript_line_count": 10,
+      "transcript_line_hits_ignored": 0,
+      "markdown_nonempty_lines": 38,
+      "source_number_count": 13
+    },
+    "quote_accuracy": {
+      "quotes_found": 2,
+      "quotes_verified_exact": 2,
+      "quote_accuracy_ratio": 1.0
+    },
+    "entity_accuracy_heuristics": {
+      "capitalized_entities_found": 16,
+      "entities_supported_by_transcript_tokens": 8,
+      "entity_support_ratio": 0.5,
+      "unsupported_entities": [
+        "Actionable Takeaways",
+        "Detailed Notes",
+        "Executive Summary\nThe",
+        "Focused Sprint Example",
+        "Important Quotes",
+        "Key Points",
+        "Tools Mentioned",
+        "Transcript Appendix"
+      ]
+    },
+    "generation_latency_s": 85.2,
+    "note": "Metrics are deterministic heuristics over the transcript and Markdown; they do not replace human review or semantic LLM judging."
+  },
+  "comparison": {
+    "context_preservation.markdown_content_term_count": {
+      "baseline": 156,
+      "candidate": 216
+    },
+    "context_preservation.markdown_nonempty_lines": {
+      "baseline": 38,
+      "candidate": 30
+    },
+    "context_preservation.source_number_count": {
+      "baseline": 13,
+      "candidate": 13
+    },
+    "context_preservation.transcript_content_term_count": {
+      "baseline": 96,
+      "candidate": 96
+    },
+    "context_preservation.transcript_line_count": {
+      "baseline": 10,
+      "candidate": 10
+    },
+    "context_preservation.transcript_line_hits_ignored": {
+      "baseline": 0,
+      "candidate": 0
+    },
+    "entity_accuracy_heuristics.capitalized_entities_found": {
+      "baseline": 16,
+      "candidate": 23
+    },
+    "entity_accuracy_heuristics.entities_supported_by_transcript_tokens": {
+      "baseline": 8,
+      "candidate": 7
+    },
+    "entity_accuracy_heuristics.entity_support_ratio": {
+      "baseline": 0.5,
+      "candidate": 0.3043
+    },
+    "entity_accuracy_heuristics.unsupported_entities": {
+      "baseline": 8,
+      "candidate": 16
+    },
+    "factual_consistency_heuristics.key_term_coverage_ratio": {
+      "baseline": 0.6333,
+      "candidate": 0.4667
+    },
+    "factual_consistency_heuristics.key_terms_checked": {
+      "baseline": 30,
+      "candidate": 30
+    },
+    "factual_consistency_heuristics.numeric_support_ratio": {
+      "baseline": 1.0,
+      "candidate": 1.0
+    },
+    "factual_consistency_heuristics.supported_numbers": {
+      "baseline": 1,
+      "candidate": 2
+    },
+    "factual_consistency_heuristics.unsupported_numbers": {
+      "baseline": 0,
+      "candidate": 0
+    },
+    "generation_latency_s": {
+      "baseline": 85.2,
+      "candidate": 178.24
+    },
+    "note": {
+      "baseline": "Metrics are deterministic heuristics over the transcript and Markdown; they do not replace human review or semantic LLM judging.",
+      "candidate": "Metrics are deterministic heuristics over the transcript and Markdown; they do not replace human review or semantic LLM judging."
+    },
+    "quote_accuracy.quote_accuracy_ratio": {
+      "baseline": 1.0,
+      "candidate": 1.0
+    },
+    "quote_accuracy.quotes_found": {
+      "baseline": 2,
+      "candidate": 1
+    },
+    "quote_accuracy.quotes_verified_exact": {
+      "baseline": 2,
+      "candidate": 1
+    },
+    "redundancy.duplicate_headings": {
+      "baseline": 0,
+      "candidate": 0
+    },
+    "redundancy.duplicate_sentence_ratio": {
+      "baseline": 0.0,
+      "candidate": 0.0
+    },
+    "redundancy.repeated_paragraphs": {
+      "baseline": 0,
+      "candidate": 0
+    },
+    "structure.duplicate_headings": {
+      "baseline": 0,
+      "candidate": 0
+    },
+    "structure.empty_sections": {
+      "baseline": 1,
+      "candidate": 0
+    },
+    "structure.errors": {
+      "baseline": 1,
+      "candidate": 0
+    },
+    "structure.malformed_headings": {
+      "baseline": 0,
+      "candidate": 0
+    },
+    "structure.missing_sections": {
+      "baseline": 2,
+      "candidate": 0
+    },
+    "structure.truncated": {
+      "baseline": false,
+      "candidate": false
+    },
+    "structure.unclosed_code_fences": {
+      "baseline": false,
+      "candidate": false
+    },
+    "structure.valid_after_validation": {
+      "baseline": false,
+      "candidate": true
+    },
+    "structure.warnings": {
+      "baseline": 2,
+      "candidate": 0
+    }
+  }
+}
