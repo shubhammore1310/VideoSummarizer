@@ -66,6 +66,8 @@ def test_pipeline_with_cached_transcript_debug_and_validate(tmp_path, monkeypatc
 
     assert result.transcript.text
     assert result.summary.output_path.exists()
+    assert result.summary.coverage_path and result.summary.coverage_path.exists()
+    assert result.summary.provenance_path and result.summary.provenance_path.exists()
     assert result.summary.output_path.read_text(encoding="utf-8").startswith("# Test Video")
 
     debug_dir = outputs / "debug" / media_path.stem
@@ -79,6 +81,8 @@ def test_pipeline_with_cached_transcript_debug_and_validate(tmp_path, monkeypatc
         "pipeline_metrics.json",
         "dedup_decisions.json",
         "final_document.json",
+        "coverage_report.json",
+        "provenance.json",
     }
     assert expected.issubset({path.name for path in debug_dir.iterdir()})
 

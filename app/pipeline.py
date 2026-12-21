@@ -87,6 +87,9 @@ def process_video(
     fact_check: bool = False,
     fact_checker: FactChecker | None = None,
     factcheck_sources: tuple[str, ...] | None = None,
+    summary_depth: str | None = None,
+    include_claim_ids: bool | None = None,
+    coverage_repair_attempts: int | None = None,
     cookies_from_browser: str | None = None,
     cookies: str | None = None,
     transcriber: Transcriber | None = None,
@@ -176,6 +179,9 @@ def process_video(
             consolidation_model=consolidation_model,
             final_model=final_model,
             factcheck_model=factcheck_model,
+            summary_depth=summary_depth,
+            include_claim_ids=include_claim_ids,
+            coverage_repair_attempts=coverage_repair_attempts,
         )
 
     metadata = {

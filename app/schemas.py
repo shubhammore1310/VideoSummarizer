@@ -24,6 +24,54 @@ class Claim(BaseModel):
     dedup_method: str = "unique"
 
 
+class Recommendation(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    text: str
+    recommendation_type: str = "general"
+    context: str = ""
+    evidence: str = ""
+    timestamp: float | None = None
+    source_claim_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_recommendation(cls, data):
+        if isinstance(data, str):
+            text = data.strip()
+            return {"text": text, "recommendation_type": "general"}
+        if isinstance(data, dict):
+            data = dict(data)
+            if "text" not in data:
+                data["text"] = (
+                    data.get("recommendation")
+                    or data.get("action")
+                    or data.get("description")
+                    or data.get("content")
+                    or ""
+                )
+            if "recommendation_type" not in data:
+                data["recommendation_type"] = (
+                    data.get("type") or data.get("category") or "general"
+                )
+            source_ids = data.get("source_claim_ids")
+            if isinstance(source_ids, str):
+                data["source_claim_ids"] = [source_ids]
+            elif source_ids is None:
+                data["source_claim_ids"] = []
+            return data
+        return data
+
+    @model_validator(mode="after")
+    def _normalize_recommendation(self):
+        self.text = " ".join(str(self.text).split()).strip()
+        rec_type = " ".join(str(self.recommendation_type or "general").split()).strip().lower()
+        self.recommendation_type = rec_type or "general"
+        self.context = " ".join(str(self.context or "").split()).strip()
+        self.evidence = " ".join(str(self.evidence or "").split()).strip()
+        return self
+
+
 class Topic(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -31,7 +79,47 @@ class Topic(BaseModel):
     explanation: str = ""
     claims: list[Claim] = Field(default_factory=list)
     examples: list[str] = Field(default_factory=list)
-    recommendations: list[str] = Field(default_factory=list)
+    methods: list[str] = Field(default_factory=list)
+    recommendations: list[Recommendation] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_topic_lists(cls, data):
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        aliases = {"method": "methods", "limitation": "limitations", "example": "examples"}
+        for alias, target in aliases.items():
+            if target not in data and alias in data:
+                data[target] = data[alias]
+        for field_name in ("examples", "methods", "limitations"):
+            value = data.get(field_name)
+            if value is None:
+                data[field_name] = []
+                continue
+            items = value if isinstance(value, list) else [value]
+            normalized = []
+            for item in items:
+                if isinstance(item, str):
+                    text = item.strip()
+                elif isinstance(item, dict):
+                    text = (
+                        item.get("text")
+                        or item.get("method")
+                        or item.get("example")
+                        or item.get("limitation")
+                        or item.get("description")
+                        or item.get("procedure")
+                        or ""
+                    )
+                    text = " ".join(str(text).split()).strip()
+                else:
+                    text = " ".join(str(item).split()).strip()
+                if text:
+                    normalized.append(text)
+            data[field_name] = normalized
+        return data
 
 
 class Quote(BaseModel):
@@ -101,6 +189,10 @@ class ScientificClaimOut(BaseModel):
 
     claim: str
     explanation: str = ""
+    attribution: str = "speaker"
+    qualification: str = ""
+    study_details: str = ""
+    limitations: list[str] = Field(default_factory=list)
     timestamp: float | None = None
     evidence: str = ""
     source_claim_ids: list[str] = Field(default_factory=list)
@@ -187,9 +279,33 @@ class FinalDocument(BaseModel):
             if isinstance(value, str):
                 data[field_name] = [value] if value.strip() else []
             elif isinstance(value, dict):
-                data[field_name] = [
-                    str(item) for item in value.values() if str(item).strip()
-                ]
+                value = [value]
+            if isinstance(value, list):
+                normalized_strings = []
+                for item in value:
+                    if isinstance(item, dict):
+                        text = (
+                            item.get("text")
+                            or item.get("recommendation")
+                            or item.get("action")
+                            or item.get("description")
+                            or ""
+                        )
+                        text = " ".join(str(text).split()).strip()
+                        rec_type = " ".join(
+                            str(
+                                item.get("recommendation_type")
+                                or item.get("type")
+                                or ""
+                            ).split()
+                        ).strip()
+                        if text and rec_type and rec_type.lower() not in {"general", "other"} and field_name == "actionable_takeaways":
+                            text = f"{text} (Type: {rec_type})"
+                        if text:
+                            normalized_strings.append(text)
+                    elif str(item).strip():
+                        normalized_strings.append(str(item).strip())
+                data[field_name] = normalized_strings
             elif value is None:
                 data[field_name] = []
 
@@ -209,6 +325,9 @@ class FinalDocument(BaseModel):
             normalized = []
 
             for entry in entries:
+                if isinstance(entry, BaseModel):
+                    normalized.append(entry)
+                    continue
                 if isinstance(entry, str):
                     if field_name == "key_insights":
                         entry = {"title": "Key insight", "explanation": entry}
@@ -261,6 +380,15 @@ class FinalDocument(BaseModel):
                     )
                     if entry.get("timestamp") == "":
                         entry["timestamp"] = None
+                    if isinstance(entry.get("limitations"), str):
+                        entry["limitations"] = (
+                            [entry["limitations"]]
+                            if entry["limitations"].strip()
+                            else []
+                        )
+                    entry.setdefault("attribution", "speaker")
+                    entry.setdefault("qualification", "")
+                    entry.setdefault("study_details", "")
                 elif field_name == "important_quotes":
                     entry.setdefault("text", entry.get("quote") or "")
                     if entry.get("timestamp") == "":

@@ -270,3 +270,27 @@ python benchmarks/compare_runs.py \
 ```
 
 No benchmark numbers are fabricated; missing metrics are reported as `n/a`.
+
+
+## Coverage, depth, entity, quotation, and provenance controls
+
+- `--summary-depth concise|standard|detailed` (default `standard`; env `SUMMARY_DEPTH`) controls presentation depth without fabricating content.
+- Final structured output now tracks coverage gaps against consolidated structured knowledge: missing topics, important claims, numerical findings, examples, methods, recommendations, and limitations.
+- Missing coverage triggers bounded targeted section regeneration (`--coverage-repair-attempts`, default `1`; env `COVERAGE_REPAIR_ATTEMPTS`) for structured documents.
+- Deterministic quality checks remove exact repeated sentences across Executive Summary / Key Insights / Detailed Notes / Final Takeaways while keeping unique detailed content.
+- Scientific claims preserve attribution, qualifications, study/context details, limitations, timestamps, and evidence; overstatement checks flag/qualify stronger wording than supporting evidence.
+- Video metadata (uploader/channel/title/URL/duration) is separated from transcript entities. Uploader/channel metadata is not treated as a person unless independently supported by transcript extraction; entity types are validated/normalized.
+- Quotes retain exact transcript verification and timestamps; unsupported speaker names (including uploader/channel metadata) become `Speaker (timestamp ...)`.
+- Internal claim IDs are hidden from reader-facing Markdown by default. Use explicit `--include-claim-ids` to render `<!-- claims: ... -->` comments.
+- Traceability is always written to `outputs/<stem>.provenance.json`; coverage metrics/report are written to `outputs/<stem>.coverage.json`.
+- Debug directories additionally include `coverage_report.json` and `provenance.json`.
+
+
+## Reliability improvements (latest)
+
+- Online Hugging Face requests now detect unsupported model/provider combinations and cache them for the current execution; permanent HTTP 400/model-not-supported errors are not retried and fall back once to the configured local model with an exact logged reason.
+- Recommendations use a structured `Recommendation` model (`text`, `recommendation_type`, optional context/evidence/timestamp/source IDs) while legacy string recommendations remain accepted and normalized; consolidation/coverage/Markdown preserve recommendation types.
+- Coverage repair includes target-section hints and, if targeted LLM regeneration fails or makes no changes, injects only transcript-supported uncovered claims/recommendations/details into clearly labeled fallback content with internal source claim IDs preserved.
+- Final quality gates validate claim/recommendation coverage, unsupported claims, headings, empty sections, quote matching, numerical findings, entity categories, leak of internal IDs, and whether repair was attempted; unresolved gates are written to the validation report and shown as warnings.
+- Depth instructions are strengthened for `concise`, `standard`, and `detailed`, with detailed mode prioritizing coverage and explanatory depth over brevity.
+- Verification helper: `benchmarks/verify_video.py` compares baseline/improved Markdown and coverage/provenance artifacts for the cached transcript workflow.

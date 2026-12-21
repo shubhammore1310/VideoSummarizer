@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,7 +15,13 @@ from chunking import (
     count_tokens,
     estimate_tokens,
 )
-from consolidation import consolidate_extractions
+from consolidation import (
+    consolidate_extractions,
+    content_tokens,
+    normalize_whitespace,
+    numeric_values,
+)
+from coverage import build_provenance, evaluate_coverage
 from extraction import (
     EXTRACTION_SYSTEM_PROMPT,
     ExtractionError,
@@ -34,10 +41,14 @@ from markdown import (
     validate_markdown,
     write_markdown,
 )
+from quality import sanitize_final_document
 from schemas import (
     ChunkExtraction,
     ConsolidatedKnowledge,
+    DetailedNote,
     FinalDocument,
+    Recommendation,
+    ScientificClaimOut,
     Topic,
 )
 
@@ -58,6 +69,29 @@ Return ONLY valid JSON:
 Use source numbers from the numbered source list. Use UNVERIFIED when evidence is insufficient or speculative.
 Return JSON only.
 """
+
+
+COVERAGE_REPAIR_PROMPT = """You repair coverage gaps in a structured video knowledge document.
+
+Return ONLY valid JSON with any subset of these keys: key_insights, detailed_notes, scientific_claims, actionable_takeaways, final_takeaways.
+Include ONLY new entries needed to cover the missing source items supplied.
+Use only the supplied missing source details and existing document context. Never invent evidence, numbers, names, or citations.
+Preserve numbers, timestamps, limitations, uncertainty, careful scientific attribution, and source_claim_ids when provided.
+Detailed notes must expand with explanations, methods, examples, evidence, and context; do not repeat existing content or Key Insights verbatim.
+Do not expose internal claim IDs in prose fields; use source_claim_ids only.
+Return {} if no additions are needed. Return JSON only, with no markdown fences or commentary.
+"""
+
+COVERAGE_PATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "key_insights": {"type": "array", "items": {"type": "object"}},
+        "detailed_notes": {"type": "array", "items": {"type": "object"}},
+        "scientific_claims": {"type": "array", "items": {"type": "object"}},
+        "actionable_takeaways": {"type": "array", "items": {"type": "string"}},
+        "final_takeaways": {"type": "array", "items": {"type": "string"}},
+    },
+}
 
 
 LEGACY_MARKDOWN_FALLBACK_PROMPT = """You are an expert technical writer. Convert the supplied consolidated structured video knowledge into ONE clean GitHub-flavored Markdown document.
@@ -129,6 +163,10 @@ Return JSON only, with no markdown fences or commentary.
 """
 
 
+class PermanentOnlineError(RuntimeError):
+    pass
+
+
 @dataclass
 class LLMResponse:
     content: str
@@ -150,6 +188,10 @@ class SummaryResult:
     warnings: list[str] = field(default_factory=list)
     knowledge: dict[str, Any] | None = None
     structured_document: dict[str, Any] | None = None
+    coverage_report: dict[str, Any] | None = None
+    quality_report: dict[str, Any] | None = None
+    coverage_path: Path | None = None
+    provenance_path: Path | None = None
 
 
 DEFAULT_PROMPT_PATH = (
@@ -265,6 +307,9 @@ class BaseSummarizer:
         consolidation_model: str | None = None,
         final_model: str | None = None,
         factcheck_model: str | None = None,
+        summary_depth: str | None = None,
+        include_claim_ids: bool | None = None,
+        coverage_repair_attempts: int | None = None,
     ):
         self.model = model
         self.prompt_path = Path(prompt_path)
@@ -327,6 +372,24 @@ class BaseSummarizer:
         self.factcheck_model = factcheck_model or os.getenv("FACTCHECK_MODEL") or self.model
         self._active_model = self.model
         self._active_response_format: Any = None
+
+        self.summary_depth = (
+            summary_depth or os.getenv("SUMMARY_DEPTH") or "standard"
+        ).strip().lower()
+        if self.summary_depth not in {"concise", "standard", "detailed"}:
+            raise ValueError("summary_depth must be one of: concise, standard, detailed")
+        if include_claim_ids is None:
+            include_claim_ids = os.getenv("INCLUDE_CLAIM_IDS", "false").strip().lower() in {
+                "1", "true", "yes", "on",
+            }
+        self.include_claim_ids = bool(include_claim_ids)
+        self.coverage_repair_attempts = int(
+            coverage_repair_attempts
+            if coverage_repair_attempts is not None
+            else _env_int("COVERAGE_REPAIR_ATTEMPTS", 1)
+        )
+        if self.coverage_repair_attempts < 0:
+            raise ValueError("COVERAGE_REPAIR_ATTEMPTS must be >= 0.")
 
         if not self.prompt_path.exists():
             raise FileNotFoundError(self.prompt_path)
@@ -504,6 +567,10 @@ class BaseSummarizer:
             },
             "peak_ram_mb": 0.0,
             "peak_vram_mb": None,
+            "summary_depth": self.summary_depth,
+            "include_claim_ids": self.include_claim_ids,
+            "coverage_repair_attempts": 0,
+            "coverage_ok": False,
         }
 
     def _get_token_counter(self) -> Callable[[str], int]:
@@ -653,6 +720,33 @@ class BaseSummarizer:
             + "\n```"
         )
 
+        depth_instructions = {
+            "concise": (
+                "Keep wording tight and prioritize important supported points while preserving "
+                "key explanations, actionable details, numerical findings, and speaker qualifications. "
+                "Concise means presentation brevity, not silently omitting important source facts or inventing less."
+            ),
+            "standard": (
+                "Use balanced depth: concise distinct insights plus substantive Detailed Notes with "
+                "explanations, concrete examples, methods, evidence, numerical findings, speaker "
+                "qualifications, and limitations when present. Detailed Notes should expand beyond "
+                "Key Insights rather than repeat them; avoid generic filler and never invent facts."
+            ),
+            "detailed": (
+                "Prioritize information coverage over extreme brevity. Provide thorough explanations, "
+                "methods/procedures, study details, concrete examples, evidence context, relationships "
+                "between concepts, actionable details, numerical results, speaker qualifications, and "
+                "limitations when present. Detailed Notes must expand substantially beyond Key Insights, be longer and more "
+                "explanatory than them, and not be a restatement. Avoid generic filler and "
+                "never invent missing information."
+            ),
+        }[self.summary_depth]
+        parts.append(
+            "## Presentation Depth\n"
+            f"Depth setting: {self.summary_depth}. {depth_instructions}\n"
+            "Depth controls presentation detail only; never fabricate missing content."
+        )
+
         if ocr_text.strip():
             parts.append("## OCR Text\n" + ocr_text.strip())
 
@@ -694,7 +788,9 @@ class BaseSummarizer:
                     explanation=topic.explanation if part_index == 0 else "",
                     claims=candidate,
                     examples=topic.examples if part_index == 0 else [],
+                    methods=getattr(topic, "methods", []) if part_index == 0 else [],
                     recommendations=topic.recommendations if part_index == 0 else [],
+                    limitations=getattr(topic, "limitations", []) if part_index == 0 else [],
                 )
                 if current_claims and (
                     self._count_tokens(candidate_topic.model_dump_json())
@@ -706,9 +802,11 @@ class BaseSummarizer:
                             explanation=topic.explanation if part_index == 0 else "",
                             claims=current_claims,
                             examples=topic.examples if part_index == 0 else [],
+                            methods=getattr(topic, "methods", []) if part_index == 0 else [],
                             recommendations=(
                                 topic.recommendations if part_index == 0 else []
                             ),
+                            limitations=getattr(topic, "limitations", []) if part_index == 0 else [],
                         )
                     )
                     part_index += 1
@@ -723,7 +821,9 @@ class BaseSummarizer:
                         explanation=topic.explanation if part_index == 0 else "",
                         claims=current_claims,
                         examples=topic.examples if part_index == 0 else [],
+                        methods=getattr(topic, "methods", []) if part_index == 0 else [],
                         recommendations=topic.recommendations if part_index == 0 else [],
+                        limitations=getattr(topic, "limitations", []) if part_index == 0 else [],
                     )
                 )
 
@@ -1010,6 +1110,7 @@ class BaseSummarizer:
                 markdown_text = render_final_document(
                     document,
                     has_ocr=bool(ocr_text.strip()),
+                    include_claim_ids=self.include_claim_ids,
                 )
                 return response, markdown_text, True, document
             except Exception as exc:
@@ -1058,6 +1159,476 @@ class BaseSummarizer:
             f"Failed to generate a valid structured final document after "
             f"{attempts} attempt(s): {last_error}"
         )
+
+    def _prepare_final_output(
+        self,
+        final_markdown: str,
+        final_document: FinalDocument | None,
+        knowledge: ConsolidatedKnowledge,
+        metadata: dict[str, Any] | None,
+        transcript: str,
+        ocr_text: str,
+        *,
+        is_truncated: bool = False,
+    ) -> tuple[
+        FinalDocument | None,
+        str,
+        str,
+        MarkdownValidation,
+        MarkdownValidation,
+        dict[str, Any],
+        dict[str, Any] | None,
+    ]:
+        quality_report: dict[str, Any] | None = None
+        candidate_markdown = final_markdown
+
+        if final_document is not None:
+            final_document, quality_report = sanitize_final_document(
+                final_document,
+                knowledge,
+                metadata,
+                transcript,
+            )
+            candidate_markdown = render_final_document(
+                final_document,
+                has_ocr=bool(ocr_text.strip()),
+                include_claim_ids=self.include_claim_ids,
+            )
+
+        raw_markdown, markdown_quote_report = sanitize_markdown_quotes(
+            candidate_markdown,
+            transcript,
+        )
+        pre_validation = validate_markdown(
+            raw_markdown,
+            has_ocr=bool(ocr_text.strip()),
+            is_truncated=is_truncated,
+        )
+        fixed_markdown, fixed_validation = fix_markdown(
+            raw_markdown,
+            has_ocr=bool(ocr_text.strip()),
+            is_truncated=is_truncated,
+            include_claim_ids=self.include_claim_ids,
+        )
+        return (
+            final_document,
+            raw_markdown,
+            fixed_markdown,
+            pre_validation,
+            fixed_validation,
+            markdown_quote_report,
+            quality_report,
+        )
+
+    @staticmethod
+    def _merge_coverage_patch(
+        document: FinalDocument,
+        patch_data: dict[str, Any],
+    ) -> FinalDocument:
+        base = {
+            "title": document.title,
+            "executive_summary": document.executive_summary,
+        }
+        for key in (
+            "key_insights",
+            "detailed_notes",
+            "scientific_claims",
+            "actionable_takeaways",
+            "final_takeaways",
+        ):
+            if key in patch_data:
+                base[key] = patch_data[key]
+
+        patch = FinalDocument.model_validate(base)
+        merged = document.model_copy(deep=True)
+
+        def norm(value: str) -> str:
+            return " ".join(str(value).lower().split())
+
+        existing_insights = {
+            (norm(item.title), norm(item.explanation))
+            for item in merged.key_insights
+        }
+        for item in patch.key_insights:
+            if not item.title.strip() and not item.explanation.strip():
+                continue
+            key = (norm(item.title), norm(item.explanation))
+            if key not in existing_insights:
+                merged.key_insights.append(item)
+                existing_insights.add(key)
+
+        topic_index = {
+            norm(note.topic): index for index, note in enumerate(merged.detailed_notes)
+        }
+        for note in patch.detailed_notes:
+            if not note.content.strip():
+                continue
+            key = norm(note.topic)
+            if key in topic_index:
+                existing = merged.detailed_notes[topic_index[key]]
+                if norm(note.content) not in norm(existing.content):
+                    existing.content = (
+                        existing.content.rstrip() + " " + note.content.lstrip()
+                    ).strip()
+                for claim_id in note.source_claim_ids:
+                    if claim_id not in existing.source_claim_ids:
+                        existing.source_claim_ids.append(claim_id)
+            else:
+                merged.detailed_notes.append(note)
+                topic_index[key] = len(merged.detailed_notes) - 1
+
+        existing_claims = {norm(item.claim) for item in merged.scientific_claims}
+        for item in patch.scientific_claims:
+            if not item.claim.strip():
+                continue
+            key = norm(item.claim)
+            if key not in existing_claims:
+                merged.scientific_claims.append(item)
+                existing_claims.add(key)
+
+        for field_name in ("actionable_takeaways", "final_takeaways"):
+            target = list(getattr(merged, field_name))
+            existing = {norm(item) for item in target}
+            for item in getattr(patch, field_name):
+                if item.strip() and norm(item) not in existing:
+                    target.append(item)
+                    existing.add(norm(item))
+            setattr(merged, field_name, target)
+
+        return merged
+
+    def _repair_coverage_gaps(
+        self,
+        document: FinalDocument,
+        coverage_report: dict[str, Any],
+        knowledge: ConsolidatedKnowledge,
+        metadata: dict[str, Any] | None,
+        ocr_text: str,
+    ) -> FinalDocument:
+        missing = coverage_report.get("missing", {})
+        if not any(missing.values()):
+            return document
+
+        claim_lookup = {
+            claim.claim_id: claim
+            for topic in knowledge.topics
+            for claim in topic.claims
+            if claim.claim_id
+        }
+        topic_lookup = {topic.name.lower(): topic for topic in knowledge.topics}
+        enriched_missing: dict[str, list[dict[str, Any]]] = {}
+
+        for category, items in missing.items():
+            enriched_items = []
+            for item in items:
+                enriched = dict(item)
+                claim_id = item.get("claim_id")
+                claim = claim_lookup.get(claim_id) if claim_id else None
+                if claim is not None:
+                    enriched.update(
+                        {
+                            "claim_type": claim.claim_type,
+                            "attribution": claim.attribution,
+                            "evidence": claim.evidence,
+                            "timestamp": claim.timestamp,
+                            "source_chunk_ids": claim.source_chunk_ids,
+                        }
+                    )
+                topic_name = item.get("topic") or item.get("name")
+                if topic_name and str(topic_name).lower() in topic_lookup:
+                    topic = topic_lookup[str(topic_name).lower()]
+                    enriched["topic_explanation"] = topic.explanation
+                    enriched["topic_claim_ids"] = [
+                        claim_item.claim_id for claim_item in topic.claims if claim_item.claim_id
+                    ]
+                    matching_recs = [
+                        rec.model_dump()
+                        for rec in topic.recommendations
+                        if self._norm_match(rec.text)
+                        == self._norm_match(str(item.get("text", "")))
+                    ]
+                    if matching_recs:
+                        enriched["recommendation_details"] = matching_recs
+
+                claim_type = str(enriched.get("claim_type", "")).lower()
+                if category == "recommendations" or claim_type == "recommendation":
+                    target_section = "actionable_takeaways"
+                elif category in {"numerical_findings"} or claim_type in {
+                    "scientific_claim",
+                    "statistic",
+                } or enriched.get("numerical_values"):
+                    target_section = "scientific_claims"
+                else:
+                    target_section = "detailed_notes"
+                enriched["target_section"] = target_section
+                enriched_items.append(enriched)
+            enriched_missing[category] = enriched_items
+
+        user = (
+            "## Current Document JSON\n"
+            + document.model_dump_json(indent=2)
+            + "\n\n## Missing Coverage Items\n"
+            + json.dumps(enriched_missing, indent=2, ensure_ascii=False)
+            + "\n\nAppend only the missing content as a JSON patch using the allowed keys. "
+            "Do not repeat existing sentences. Preserve source_claim_ids and evidence details."
+        )
+        response = self._call_llm(
+            COVERAGE_REPAIR_PROMPT,
+            user,
+            self.final_max_tokens,
+            stage="coverage-repair",
+            response_format=COVERAGE_PATCH_SCHEMA,
+        )
+        data = parse_json_object(response.content)
+        return self._merge_coverage_patch(document, data)
+
+    @staticmethod
+    def _norm_match(text: str) -> str:
+        cleaned = re.sub(
+            r"\[\s*\d+(?:\.\d+)?\s*-->\s*\d+(?:\.\d+)?\s*\]",
+            " ",
+            text or "",
+        )
+        return " ".join(normalize_whitespace(cleaned).lower().split())
+
+    def _inject_supported_coverage_fallback(
+        self,
+        document: FinalDocument,
+        coverage_report: dict[str, Any],
+        knowledge: ConsolidatedKnowledge,
+        transcript: str,
+    ) -> tuple[FinalDocument | None, dict[str, Any]]:
+        transcript_norm = self._norm_match(transcript)
+        transcript_tokens = content_tokens(transcript)
+        missing = coverage_report.get("missing", {})
+        if not any(missing.values()):
+            return None, {"added_claims": 0, "added_recommendations": 0, "skipped": 0}
+
+        claim_lookup = {
+            claim.claim_id: claim
+            for topic in knowledge.topics
+            for claim in topic.claims
+            if claim.claim_id
+        }
+        topic_lookup = {topic.name.lower(): topic for topic in knowledge.topics}
+
+        def claim_is_supported(claim) -> bool:
+            for evidence in [claim.evidence, *claim.additional_evidence]:
+                ev = self._norm_match(evidence)
+                if ev and ev in transcript_norm:
+                    return True
+            text = self._norm_match(claim.text)
+            return bool(text and text in transcript_norm)
+
+        supported_claim_ids = {
+            claim_id
+            for claim_id, claim in claim_lookup.items()
+            if claim_is_supported(claim)
+        }
+
+        def recommendation_evidence_supported(
+            recommendation: Recommendation,
+            topic_name: str | None,
+        ) -> bool:
+            evidence = self._norm_match(recommendation.evidence)
+            if evidence and evidence in transcript_norm:
+                return True
+            if any(
+                claim_id in supported_claim_ids
+                for claim_id in recommendation.source_claim_ids
+            ):
+                return True
+            rec_text = self._norm_match(recommendation.text)
+            if rec_text and rec_text in transcript_norm:
+                return True
+            topic = topic_lookup.get((topic_name or "").lower())
+            if topic is not None:
+                topic_has_support = any(
+                    claim.claim_id in supported_claim_ids for claim in topic.claims
+                )
+                if topic_has_support:
+                    tokens = content_tokens(recommendation.text)
+                    if tokens and len(tokens & transcript_tokens) / len(tokens) >= 0.4:
+                        return True
+            return False
+
+        merged = document.model_copy(deep=True)
+        existing_norm = self._norm_match(merged.model_dump_json())
+        added_claims: list[str] = []
+        added_recommendations: list[str] = []
+        added_other: list[str] = []
+        skipped: list[str] = []
+
+        fallback_topic = "Additional Source-Supported Details"
+        fallback_note: DetailedNote | None = next(
+            (
+                note
+                for note in merged.detailed_notes
+                if note.topic.strip().lower() == fallback_topic.lower()
+            ),
+            None,
+        )
+        if fallback_note is None:
+            fallback_note = DetailedNote(
+                topic=fallback_topic,
+                content="",
+                source_claim_ids=[],
+            )
+            merged.detailed_notes.append(fallback_note)
+
+        def add_fallback_detail(label: str, text: str, source_ids: list[str]) -> bool:
+            nonlocal fallback_note, existing_norm
+            normalized_text = self._norm_match(text)
+            if not normalized_text or normalized_text in existing_norm:
+                return False
+            content = f"{label}: {text}"
+            if fallback_note.content:
+                fallback_note.content = f"{fallback_note.content} {content}"
+            else:
+                fallback_note.content = content
+            for source_id in source_ids:
+                if source_id and source_id not in fallback_note.source_claim_ids:
+                    fallback_note.source_claim_ids.append(source_id)
+            existing_norm_update = self._norm_match(content)
+            existing_norm = f"{existing_norm} {existing_norm_update}"
+            return True
+
+        for item in missing.get("claims", []):
+            claim_id = item.get("claim_id")
+            claim = claim_lookup.get(claim_id)
+            if claim is None or claim_id not in supported_claim_ids:
+                skipped.append(str(claim_id or item.get("text", "")))
+                continue
+            claim_type = normalize_whitespace(claim.claim_type).lower()
+            text_norm = self._norm_match(claim.text)
+            if not text_norm or text_norm in existing_norm:
+                skipped.append(str(claim_id))
+                continue
+
+            if claim_type == "recommendation":
+                line = f"Source-supported recommendation: {claim.text}"
+                if not any(
+                    self._norm_match(item).endswith(text_norm)
+                    for item in merged.actionable_takeaways
+                ):
+                    merged.actionable_takeaways.append(line)
+                    added_recommendations.append(claim_id)
+                    existing_norm = f"{existing_norm} {self._norm_match(line)}"
+            elif claim_type in {"scientific_claim", "statistic"} or numeric_values(claim.text):
+                if not any(
+                    self._norm_match(existing.claim) == text_norm
+                    for existing in merged.scientific_claims
+                ):
+                    merged.scientific_claims.append(
+                        ScientificClaimOut(
+                            claim=claim.text,
+                            explanation="Source-supported detail preserved during coverage recovery.",
+                            attribution=claim.attribution or "speaker",
+                            timestamp=claim.timestamp,
+                            evidence=claim.evidence,
+                            source_claim_ids=[claim_id],
+                        )
+                    )
+                    added_claims.append(claim_id)
+                    existing_norm = f"{existing_norm} {text_norm}"
+            else:
+                label = "Source-supported detail"
+                if claim.timestamp is not None:
+                    label += f" (timestamp {float(claim.timestamp):.2f}s)"
+                if add_fallback_detail(label, claim.text, [claim_id]):
+                    added_claims.append(claim_id)
+
+        recommendation_seq = 0
+        for item in missing.get("recommendations", []):
+            recommendation_text = normalize_whitespace(item.get("text", ""))
+            if not recommendation_text:
+                continue
+            topic_name = item.get("topic")
+            recommendation = None
+            topic = topic_lookup.get((topic_name or "").lower())
+            if topic is not None:
+                for rec in topic.recommendations:
+                    if self._norm_match(rec.text) == self._norm_match(recommendation_text):
+                        recommendation = rec
+                        break
+            if recommendation is None:
+                try:
+                    recommendation = Recommendation.model_validate(item)
+                except Exception:
+                    skipped.append(recommendation_text)
+                    continue
+
+            if not recommendation_evidence_supported(recommendation, topic_name):
+                skipped.append(recommendation_text)
+                continue
+            text_norm = self._norm_match(recommendation_text)
+            if text_norm in existing_norm:
+                skipped.append(recommendation_text)
+                continue
+
+            rec_type = normalize_whitespace(recommendation.recommendation_type).lower()
+            if rec_type and rec_type not in {"general", "other"}:
+                line = f"Source-supported recommendation ({rec_type}): {recommendation_text}"
+            else:
+                line = f"Source-supported recommendation: {recommendation_text}"
+            merged.actionable_takeaways.append(line)
+            added_recommendations.append(recommendation_text)
+            existing_norm = f"{existing_norm} {self._norm_match(line)}"
+            recommendation_seq += 1
+
+        for category, label in (
+            ("examples", "Source-supported example"),
+            ("methods", "Source-supported method/procedure"),
+            ("limitations", "Source-supported limitation"),
+        ):
+            for item in missing.get(category, []):
+                text = normalize_whitespace(item.get("text", ""))
+                if not text:
+                    continue
+                text_norm = self._norm_match(text)
+                if not text_norm or text_norm in existing_norm:
+                    continue
+                topic_name = item.get("topic")
+                topic = topic_lookup.get((topic_name or "").lower())
+                topic_claim_ids = [
+                    claim.claim_id
+                    for claim in (topic.claims if topic else [])
+                    if claim.claim_id in supported_claim_ids
+                ]
+                if not topic_claim_ids:
+                    skipped.append(text)
+                    continue
+                tokens = content_tokens(text)
+                coverage_ratio = (
+                    len(tokens & transcript_tokens) / len(tokens) if tokens else 0.0
+                )
+                if text_norm not in transcript_norm and coverage_ratio < 0.5:
+                    skipped.append(text)
+                    continue
+                if add_fallback_detail(label, text, topic_claim_ids):
+                    added_other.append(text)
+
+        if not (added_claims or added_recommendations or added_other):
+            return None, {
+                "added_claims": 0,
+                "added_recommendations": 0,
+                "added_other": 0,
+                "skipped": len(skipped),
+            }
+
+        merged.detailed_notes = [
+            note
+            for note in merged.detailed_notes
+            if note.content.strip() or note.source_claim_ids
+        ]
+        return merged, {
+            "added_claims": len(added_claims),
+            "added_recommendations": len(added_recommendations),
+            "added_other": len(added_other),
+            "skipped": len(skipped),
+            "added_claim_ids": added_claims,
+            "fallback_topic": fallback_topic,
+        }
 
     def summarize(
         self,
@@ -1236,19 +1807,21 @@ class BaseSummarizer:
             )
         )
 
-        raw_markdown = final_markdown
-        raw_markdown, markdown_quote_report = sanitize_markdown_quotes(
+        (
+            final_document,
             raw_markdown,
+            fixed_markdown,
+            pre_validation,
+            fixed_validation,
+            markdown_quote_report,
+            quality_report,
+        ) = self._prepare_final_output(
+            final_markdown,
+            final_document,
+            final_knowledge,
+            metadata,
             transcript,
-        )
-        pre_validation = validate_markdown(
-            raw_markdown,
-            has_ocr=bool(ocr_text.strip()),
-            is_truncated=final_response.truncated,
-        )
-        fixed_markdown, fixed_validation = fix_markdown(
-            raw_markdown,
-            has_ocr=bool(ocr_text.strip()),
+            ocr_text,
             is_truncated=final_response.truncated,
         )
 
@@ -1289,24 +1862,189 @@ class BaseSummarizer:
                     stage="final-regeneration",
                 )
             )
-            raw_markdown = final_markdown
-            raw_markdown, markdown_quote_report = sanitize_markdown_quotes(
+            (
+                final_document,
                 raw_markdown,
+                fixed_markdown,
+                pre_validation,
+                fixed_validation,
+                markdown_quote_report,
+                quality_report,
+            ) = self._prepare_final_output(
+                final_markdown,
+                final_document,
+                final_knowledge,
+                metadata,
                 transcript,
-            )
-            pre_validation = validate_markdown(
-                raw_markdown,
-                has_ocr=bool(ocr_text.strip()),
-                is_truncated=final_response.truncated,
-            )
-            fixed_markdown, fixed_validation = fix_markdown(
-                raw_markdown,
-                has_ocr=bool(ocr_text.strip()),
+                ocr_text,
                 is_truncated=final_response.truncated,
             )
 
+        coverage_report = evaluate_coverage(
+            final_document,
+            fixed_markdown,
+            final_knowledge,
+            transcript=transcript,
+        )
+        coverage_repair_needed = bool(
+            final_document is not None
+            and not coverage_report["summary"].get("coverage_ok")
+        )
+        coverage_repair_attempts = 0
+        coverage_repair_warnings: list[str] = []
+
+        while (
+            final_document is not None
+            and not coverage_report["summary"].get("coverage_ok")
+            and coverage_repair_attempts < self.coverage_repair_attempts
+        ):
+            coverage_repair_attempts += 1
+            self.metrics["coverage_repair_attempts"] = coverage_repair_attempts
+            logger.info(
+                "Coverage gaps detected; attempting targeted section regeneration %d/%d.",
+                coverage_repair_attempts,
+                self.coverage_repair_attempts,
+            )
+            try:
+                repaired = self._repair_coverage_gaps(
+                    final_document,
+                    coverage_report,
+                    final_knowledge,
+                    metadata,
+                    ocr_text,
+                )
+            except Exception as exc:
+                logger.warning("Targeted coverage regeneration failed: %s", exc)
+                coverage_repair_warnings.append(
+                    f"Coverage repair attempt failed: {exc}"
+                )
+                continue
+
+            if repaired.model_dump() == final_document.model_dump():
+                logger.info("Coverage repair produced no new content.")
+                break
+
+            final_document = repaired
+            final_structured_used = True
+            (
+                final_document,
+                raw_markdown,
+                fixed_markdown,
+                pre_validation,
+                fixed_validation,
+                markdown_quote_report,
+                quality_report,
+            ) = self._prepare_final_output(
+                "",
+                final_document,
+                final_knowledge,
+                metadata,
+                transcript,
+                ocr_text,
+                is_truncated=False,
+            )
+            coverage_report = evaluate_coverage(
+                final_document,
+                fixed_markdown,
+                final_knowledge,
+                transcript=transcript,
+            )
+
+        coverage_fallback_injected = False
+        coverage_fallback_info: dict[str, Any] = {}
+        if final_document is not None and not coverage_report["summary"].get("coverage_ok"):
+            fallback_document, fallback_info = self._inject_supported_coverage_fallback(
+                final_document,
+                coverage_report,
+                final_knowledge,
+                transcript,
+            )
+            coverage_fallback_info = fallback_info
+            if fallback_document is not None:
+                logger.info(
+                    "Coverage repair fallback added source-supported claims=%s recommendations=%s other=%s.",
+                    fallback_info.get("added_claims", 0),
+                    fallback_info.get("added_recommendations", 0),
+                    fallback_info.get("added_other", 0),
+                )
+                final_document = fallback_document
+                final_structured_used = True
+                coverage_fallback_injected = True
+                (
+                    final_document,
+                    raw_markdown,
+                    fixed_markdown,
+                    pre_validation,
+                    fixed_validation,
+                    markdown_quote_report,
+                    quality_report,
+                ) = self._prepare_final_output(
+                    "",
+                    final_document,
+                    final_knowledge,
+                    metadata,
+                    transcript,
+                    ocr_text,
+                    is_truncated=False,
+                )
+                coverage_report = evaluate_coverage(
+                    final_document,
+                    fixed_markdown,
+                    final_knowledge,
+                    transcript=transcript,
+                )
+                coverage_report["coverage_fallback"] = fallback_info
+            else:
+                logger.info("Coverage fallback found no additional source-supported content to inject.")
+
+        self.metrics["coverage_fallback_injected"] = coverage_fallback_injected
+        self.metrics["coverage_fallback_added_claims"] = coverage_fallback_info.get(
+            "added_claims", 0
+        )
+        self.metrics["coverage_fallback_added_recommendations"] = coverage_fallback_info.get(
+            "added_recommendations", 0
+        )
+
         self.metrics["final_format"] = (
             "structured_json" if final_structured_used else "markdown"
+        )
+
+        coverage_path = output_dir / f"{stem}.coverage.json"
+        self._write_json(coverage_path, coverage_report)
+
+        provenance_payload = build_provenance(
+            final_document,
+            final_knowledge,
+            metadata,
+            grounding_report,
+            coverage_report,
+            quality_report,
+        )
+        provenance_path = output_dir / f"{stem}.provenance.json"
+        self._write_json(provenance_path, provenance_payload)
+
+        coverage_summary = coverage_report["summary"]
+        self.metrics.update(
+            {
+                "coverage_ok": coverage_summary["coverage_ok"],
+                "important_claims_total": coverage_summary["important_claims_total"],
+                "important_claims_retained": coverage_summary["important_claims_retained"],
+                "important_claims_retained_ratio": coverage_summary["important_claims_retained_ratio"],
+                "recommendations_total": coverage_summary["recommendations_total"],
+                "recommendations_retained": coverage_summary["recommendations_retained"],
+                "recommendations_retained_ratio": coverage_summary["recommendations_retained_ratio"],
+                "missing_topics": coverage_summary["topics_missing"],
+                "missing_important_claims": coverage_summary["important_claims_missing"],
+                "missing_numerical_findings": coverage_summary["numerical_findings_missing"],
+                "missing_examples": coverage_summary["examples_missing"],
+                "missing_methods": coverage_summary["methods_missing"],
+                "missing_recommendations": coverage_summary["recommendations_missing"],
+                "missing_limitations": coverage_summary["limitations_missing"],
+                "unsupported_final_claims": coverage_summary["unsupported_final_claims"],
+                "repeated_content": coverage_summary["repeated_content"],
+                "coverage_path": str(coverage_path),
+                "provenance_path": str(provenance_path),
+            }
         )
 
         if debug_dir is not None:
@@ -1320,6 +2058,8 @@ class BaseSummarizer:
                 if final_document is not None
                 else {"structured": False},
             )
+            self._write_json(debug_dir / "coverage_report.json", coverage_report)
+            self._write_json(debug_dir / "provenance.json", provenance_payload)
 
         output_path = output_dir / f"{stem}.md"
         write_markdown(fixed_markdown, output_path)
@@ -1338,12 +2078,55 @@ class BaseSummarizer:
             )
         self.metrics.update(self._backend_metrics())
 
+        quote_check_after, quote_check_report = sanitize_markdown_quotes(
+            fixed_markdown,
+            transcript,
+        )
+        quotes_match = quote_check_report.get("removed_count", 0) == 0
+        internal_id_pattern = re.compile(r"<!--\s*claims?\s*:|\bclaim_\d+\b", re.IGNORECASE)
+        no_internal_claim_ids = bool(self.include_claim_ids) or not bool(
+            internal_id_pattern.search(fixed_markdown)
+        )
+        entities_valid = True
+        if final_document is not None:
+            from quality import ALLOWED_ENTITY_TYPES
+
+            entities_valid = all(
+                (item.type or "").lower() in ALLOWED_ENTITY_TYPES
+                for item in final_document.people_and_resources
+            )
+
+        quality_gates = {
+            "important_claims_represented": coverage_summary["important_claims_missing"] == 0,
+            "important_recommendations_represented": coverage_summary["recommendations_missing"] == 0,
+            "no_unsupported_claims_introduced": coverage_summary["unsupported_final_claims"] == 0,
+            "no_duplicate_top_level_headings": not fixed_validation.duplicate_headings,
+            "no_empty_sections": not fixed_validation.empty_sections,
+            "quotes_match_transcript": quotes_match,
+            "numerical_values_preserved": coverage_summary["numerical_findings_missing"] == 0,
+            "entities_correctly_classified": entities_valid,
+            "no_internal_claim_ids_leaked": no_internal_claim_ids,
+            "coverage_repair_attempted_when_needed": (
+                not coverage_repair_needed
+                or coverage_repair_attempts > 0
+                or coverage_fallback_injected
+            ),
+        }
+        unresolved_gates = [name for name, passed in quality_gates.items() if not passed]
+        quality_gates_passed = not unresolved_gates
+        self.metrics["quality_gates_passed"] = quality_gates_passed
+
         validation_report = {
             "grounding": grounding_report,
             "markdown_quotes": markdown_quote_report,
             "markdown_pre_fix": pre_validation.to_dict(),
             "markdown_post_fix": fixed_validation.to_dict(),
             "final_format": self.metrics["final_format"],
+            "quality": quality_report,
+            "coverage": coverage_report["summary"],
+            "coverage_missing": coverage_report["missing"],
+            "quality_gates": quality_gates,
+            "unresolved_issues": unresolved_gates,
         }
 
         if debug_dir is not None:
@@ -1357,9 +2140,41 @@ class BaseSummarizer:
             )
 
         warnings = list(fixed_validation.warnings)
+        warnings.extend(coverage_repair_warnings)
         if markdown_quote_report.get("removed_count"):
             warnings.append(
                 "Removed unverified quotation(s) from the final document."
+            )
+        if quality_report:
+            scientific_issues = quality_report.get("scientific_claims", {}).get("issues", [])
+            if scientific_issues:
+                warnings.append(
+                    f"Qualified/flagged {len(scientific_issues)} scientific or statistical claim(s) "
+                    "for stronger wording than supporting evidence."
+                )
+            removed_entities = quality_report.get("entities", {}).get("removed_count", 0)
+            if removed_entities:
+                warnings.append(
+                    f"Removed {removed_entities} metadata-only, unsupported, or duplicate entity entry(ies)."
+                )
+        if not coverage_summary.get("coverage_ok"):
+            missing_parts = []
+            for key in ("topics", "claims", "numerical_findings", "examples", "methods", "recommendations", "limitations"):
+                count = len(coverage_report.get("missing", {}).get(key, []))
+                if count:
+                    missing_parts.append(f"{key}={count}")
+            warnings.append(
+                "Coverage gaps remain after bounded repair: "
+                + (", ".join(missing_parts) if missing_parts else "unknown")
+            )
+        if coverage_summary.get("unsupported_final_claims"):
+            warnings.append(
+                f"{coverage_summary['unsupported_final_claims']} final claim(s) flagged as "
+                "unsupported or overstated in the coverage report."
+            )
+        if unresolved_gates:
+            warnings.append(
+                "Unresolved final quality gate(s): " + ", ".join(unresolved_gates)
             )
         if final_response.truncated:
             warnings.append("Final model response may be truncated.")
@@ -1376,6 +2191,10 @@ class BaseSummarizer:
             structured_document=(
                 final_document.model_dump() if final_document is not None else None
             ),
+            coverage_report=coverage_report,
+            quality_report=quality_report,
+            coverage_path=coverage_path,
+            provenance_path=provenance_path,
         )
 
 
@@ -1540,6 +2359,8 @@ class HuggingFaceSummarizer(BaseSummarizer):
         self._token_counter_cache = None
         self._engines: dict[tuple[str, str], Any] = {}
         self._online_clients: dict[str, Any] = {}
+        self._online_unsupported: set[tuple[str, str]] = set()
+        self._online_fallback_reasons: dict[tuple[str, str], str] = {}
         self._last_engine: Any = None
 
     def _get_token_counter(self) -> Callable[[str], int]:
@@ -1644,6 +2465,57 @@ class HuggingFaceSummarizer(BaseSummarizer):
         )
         return any(marker in message for marker in markers)
 
+    @staticmethod
+    def _online_http_status(exc: Exception) -> int | None:
+        for attr in ("status_code", "status"):
+            value = getattr(exc, attr, None)
+            if isinstance(value, int):
+                return value
+        response = getattr(exc, "response", None)
+        if response is not None:
+            value = getattr(response, "status_code", None)
+            if isinstance(value, int):
+                return value
+        match = re.search(r"\b(?:HTTP\s*)?(400|401|402|403|404|422)\b", str(exc))
+        if match:
+            return int(match.group(1))
+        return None
+
+    def _classify_online_error(self, exc: Exception) -> tuple[str | None, bool]:
+        message = str(exc).lower()
+        status = self._online_http_status(exc)
+
+        model_markers = (
+            "model_not_supported",
+            "not supported by any provider",
+            "unsupported model",
+            "model is not supported",
+            "model not supported",
+            "unknown model",
+            "invalid model",
+            "model not found",
+        )
+        if any(marker in message for marker in model_markers):
+            return (
+                "unsupported online model/provider combination "
+                f"(status={status or 'unknown'}): {exc}",
+                True,
+            )
+
+        if self._is_token_limit_error(exc):
+            return None, False
+
+        if "response_format" in message or "json_schema" in message or "structured output" in message:
+            return None, False
+
+        if status in {400, 401, 402, 403, 404, 422} or "bad request" in message:
+            return (
+                f"permanent online inference error (status={status or 'unknown'}): {exc}",
+                status in {400, 402, 404, 422},
+            )
+
+        return None, False
+
     def _get_online_client(self, model_name: str) -> Any:
         if self._online_client is not None and model_name == self.model:
             return self._online_client
@@ -1713,6 +2585,15 @@ class HuggingFaceSummarizer(BaseSummarizer):
         max_tokens: int,
     ) -> LLMResponse:
         model_name = getattr(self, "_active_model", None) or self.model
+        cache_key = (model_name, self.online_provider)
+        if cache_key in self._online_unsupported:
+            reason = self._online_fallback_reasons.get(
+                cache_key,
+                f"known unsupported online model/provider combination: model={model_name}, provider={self.online_provider}",
+            )
+            logger.warning("Skipping known unsupported online request: %s", reason)
+            raise PermanentOnlineError(reason)
+
         client = self._get_online_client(model_name)
         limit = max_tokens
         response = None
@@ -1751,6 +2632,25 @@ class HuggingFaceSummarizer(BaseSummarizer):
             except Exception as exc:
                 last_error = exc
                 message = str(exc).lower()
+                permanent_reason, cacheable = self._classify_online_error(exc)
+                if permanent_reason is not None and cacheable:
+                    self._online_unsupported.add(cache_key)
+                    self._online_fallback_reasons[cache_key] = permanent_reason
+                    logger.warning(
+                        "Caching unsupported/permanent online model-provider combination "
+                        "model=%s provider=%s: %s",
+                        model_name,
+                        self.online_provider,
+                        permanent_reason,
+                    )
+                    raise PermanentOnlineError(permanent_reason) from exc
+                if self._is_token_limit_error(exc) and limit > 256:
+                    limit = max(256, limit // 2)
+                    logger.warning(
+                        "Online provider rejected max_tokens; retrying with %d.",
+                        limit,
+                    )
+                    continue
                 if use_response_format and any(
                     marker in message
                     for marker in ("response_format", "json_schema", "structured", "unsupported")
@@ -1760,13 +2660,8 @@ class HuggingFaceSummarizer(BaseSummarizer):
                         "Online provider rejected response_format; retrying without native schema constraint."
                     )
                     continue
-                if self._is_token_limit_error(exc) and limit > 256:
-                    limit = max(256, limit // 2)
-                    logger.warning(
-                        "Online provider rejected max_tokens; retrying with %d.",
-                        limit,
-                    )
-                    continue
+                if permanent_reason is not None:
+                    raise PermanentOnlineError(permanent_reason) from exc
                 raise
 
         if response is None:
@@ -1775,6 +2670,8 @@ class HuggingFaceSummarizer(BaseSummarizer):
         return self._format_online_response(response, started)
 
     def _local_model_name(self) -> str:
+        if self.local_model and self.local_model != self.model:
+            return self.local_model
         active = getattr(self, "_active_model", None)
         if active and active != self.model:
             return active
@@ -1950,12 +2847,20 @@ class HuggingFaceSummarizer(BaseSummarizer):
                     return response
                 except Exception as exc:
                     online_failed = True
+                    active_model = getattr(self, "_active_model", None) or self.model
+                    cache_key = (active_model, self.online_provider)
+                    fallback_reason = self._online_fallback_reasons.get(
+                        cache_key,
+                        str(exc),
+                    )
+                    self.metrics["online_fallback_reason"] = fallback_reason
                     logger.warning(
-                        "Hugging Face online endpoint failed for '%s' (%s). "
-                        "Falling back to local model '%s'.",
-                        self._active_model,
-                        exc,
-                        self.local_model,
+                        "Online inference fallback: model=%s provider=%s reason=%s; "
+                        "using configured local model=%s (no silent model-family switch).",
+                        active_model,
+                        self.online_provider,
+                        fallback_reason,
+                        self._local_model_name(),
                     )
                     self._use_online = False
                     self._online_client = None

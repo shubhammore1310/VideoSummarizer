@@ -36,7 +36,16 @@ Use exactly this structure:
         }
       ],
       "examples": ["Meaningful example from the transcript"],
-      "recommendations": ["Actionable recommendation explicitly made in the transcript"]
+      "methods": ["Method, study design, procedure, intervention, or measurement explicitly described"],
+      "recommendations": [
+        {
+          "text": "Actionable recommendation explicitly made in the transcript",
+          "recommendation_type": "method|habit|tool|action|behavior|practice|other",
+          "evidence": "Exact supporting transcript excerpt when available",
+          "timestamp": 45.2
+        }
+      ],
+      "limitations": ["Limitation, caveat, uncertainty, or weakness explicitly discussed"]
     }
   ],
   "quotes": [
@@ -55,14 +64,16 @@ Rules:
 3. Preserve numerical values, names, and technical terms exactly. Do not silently correct uncertain names or terms.
 4. Every claim's `evidence` must be a verbatim excerpt from the transcript chunk that supports the claim.
 5. Use the transcript line timestamp nearest the evidence for `timestamp`; if unavailable use the chunk start_time.
-6. `claim_type` must describe the claim: fact, scientific_claim, statistic, opinion, anecdote, recommendation, definition, or other.
-7. `attribution` should be "speaker" unless the transcript explicitly attributes the claim to someone else.
-8. `quotes` must contain ONLY exact verbatim quotations. If no exact quotation exists, return [].
+6. `claim_type` must describe the claim: fact, scientific_claim, statistic, opinion, anecdote, recommendation, definition, limitation, method, or other.
+7. `attribution` should be "speaker" unless the transcript explicitly attributes the claim to someone else. Preserve research findings as speaker-reported unless independently verified in the transcript.
+8. `quotes` must contain ONLY exact verbatim quotations. For `speaker`, use a name only if explicitly identified in the transcript; otherwise use null. If no exact quotation exists, return [].
 9. Exclude filler words, greetings, advertisements, sponsor reads, and subscription requests.
-10. Extract meaningful topics with explanations, examples, and recommendations when present.
-11. A resource must be explicitly mentioned; do not classify general concepts as books or tools.
-12. If a list has no content, use [].
-13. Return JSON only.
+10. Extract meaningful topics with explanations, examples, methods, recommendations, and limitations when present. `examples`, `methods`, and `limitations` must be arrays of strings (not objects). For recommendations, use objects with `text`, `recommendation_type`, `evidence`, and `timestamp`; legacy string recommendations are also accepted and normalized.
+11. For scientific claims/statistics, preserve study duration, participant details, intervention details, outcome measurements, numerical results, and limitations only when explicitly present. Never overstate findings.
+12. `people` must contain only PERSON names explicitly mentioned in the transcript. Never include the video uploader, channel, website, or metadata as a person.
+13. `resources` must be explicitly mentioned with an accurate category: person, organization, channel, tool, book, paper, website, or resource. Do not classify general concepts as books or tools.
+14. If a list has no content, use [].
+15. Return JSON only.
 """
 
 
@@ -124,9 +135,25 @@ def normalize_extraction(
         topic.examples = [
             _clean_text(item) for item in topic.examples if _clean_text(item)
         ]
-        topic.recommendations = [
-            _clean_text(item)
-            for item in topic.recommendations
+        topic.methods = [
+            _clean_text(item) for item in getattr(topic, "methods", [])
+            if _clean_text(item)
+        ]
+        normalized_recommendations = []
+        for rec in topic.recommendations:
+            rec.text = _clean_text(getattr(rec, "text", ""))
+            rec.recommendation_type = (
+                _clean_text(getattr(rec, "recommendation_type", "")) or "general"
+            ).lower()
+            rec.context = _clean_text(getattr(rec, "context", ""))
+            rec.evidence = _clean_text(getattr(rec, "evidence", ""))
+            if rec.timestamp is None:
+                rec.timestamp = float(chunk.start_time)
+            if rec.text:
+                normalized_recommendations.append(rec)
+        topic.recommendations = normalized_recommendations
+        topic.limitations = [
+            _clean_text(item) for item in getattr(topic, "limitations", [])
             if _clean_text(item)
         ]
 

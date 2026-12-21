@@ -186,5 +186,8 @@ def test_new_cli_flags_available():
         "--factcheck-model",
         "--fact-check",
         "--factcheck-sources",
+        "--summary-depth",
+        "--include-claim-ids",
+        "--coverage-repair-attempts",
     ]:
         assert flag in result.stdout

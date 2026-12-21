@@ -457,8 +457,39 @@ def _merge_topic(
     for example in incoming.examples:
         _append_unique(target.examples, example)
 
-    for recommendation in incoming.recommendations:
-        _append_unique(target.recommendations, recommendation)
+    for method in getattr(incoming, "methods", []) or []:
+        _append_unique(target.methods, method)
+
+    for incoming_recommendation in incoming.recommendations:
+        rec_copy = incoming_recommendation.model_copy(deep=True)
+        rec_key = normalize_key(rec_copy.text)
+        if not rec_key:
+            continue
+        matched = False
+        for existing_rec in target.recommendations:
+            if normalize_key(existing_rec.text) != rec_key:
+                continue
+            existing_type = normalize_key(existing_rec.recommendation_type) or "general"
+            incoming_type = normalize_key(rec_copy.recommendation_type) or "general"
+            if existing_type == incoming_type or "general" in {existing_type, incoming_type}:
+                if existing_type == "general" and incoming_type != "general":
+                    existing_rec.recommendation_type = rec_copy.recommendation_type
+                if not existing_rec.context and rec_copy.context:
+                    existing_rec.context = rec_copy.context
+                if not existing_rec.evidence and rec_copy.evidence:
+                    existing_rec.evidence = rec_copy.evidence
+                if existing_rec.timestamp is None:
+                    existing_rec.timestamp = rec_copy.timestamp
+                for claim_id in rec_copy.source_claim_ids:
+                    if claim_id not in existing_rec.source_claim_ids:
+                        existing_rec.source_claim_ids.append(claim_id)
+                matched = True
+                break
+        if not matched:
+            target.recommendations.append(rec_copy)
+
+    for limitation in getattr(incoming, "limitations", []) or []:
+        _append_unique(target.limitations, limitation)
 
     for incoming_claim in incoming.claims:
         incoming_copy = incoming_claim.model_copy(deep=True)

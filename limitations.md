@@ -57,3 +57,22 @@
 - Latency/token/backend metrics are only reported when measured `pipeline_metrics.json` files are supplied; missing metrics are reported as `n/a`.
 - The included example outputs were generated with the local model on a small test transcript; results on longer videos or different models may differ substantially.
 - ASR and summarization evaluation are separate; transcript quality depends on faster-whisper model, audio quality, language, and timing.
+
+
+## Coverage, depth, and quality controls
+
+- Coverage checks use evidence-linked claim IDs and exact text matching where possible; lexical heuristics are reported separately as potentially covered and are not proof of semantic coverage.
+- Targeted coverage repair depends on the configured LLM and may leave gaps after bounded retries; remaining gaps are reported in `coverage.json` and warnings.
+- Cross-section repetition auto-removal is exact-sentence based; near-duplicate semantic repetition is reported for review rather than silently deleted.
+- Entity filtering and speaker attribution validation are conservative and may omit valid entities/speaker names not present in structured transcript extraction.
+- Scientific overstatement checks are heuristic keyword/evidence checks; they flag and qualify potentially stronger wording but do not constitute medical or scientific verification.
+- Coverage and provenance files add disk output; debug mode also stores coverage/provenance copies.
+
+
+## Latest reliability limitations
+
+- Unsupported online model/provider caching is scoped to the current process/execution; new processes will re-check once.
+- Recommendation support validation in the deterministic coverage fallback is conservative and may require evidence/topic support; uncovered unsupported content is not injected.
+- Quality-gate pass/fail is based on deterministic checks; unresolved issues are saved and warned but do not block writing the document.
+- Detailed-mode quality depends on the configured LLM; prompts encourage depth, examples, numbers, and qualifications, but cannot guarantee model compliance.
+- Cached verification requires the cached transcript file; if it is missing, the verification script reports `n/a` rather than fabricating results.

@@ -4,11 +4,13 @@ import re
 from typing import Any
 
 from consolidation import claims_conflict, content_tokens, jaccard, normalize_whitespace
+from quality import detect_overstatement
 from schemas import Claim, ConsolidatedKnowledge, Quote
 
 
 def _norm(text: str) -> str:
-    return normalize_whitespace(text)
+    cleaned = TIMESTAMP_MARKER_RE.sub(" ", text or "")
+    return normalize_whitespace(cleaned)
 
 
 def _numbers(text: str) -> set[str]:
@@ -75,13 +77,23 @@ def validate_grounding(
 
                 if claim_numbers and not claim_numbers.issubset(evidence_numbers):
                     reason = "numeric value in claim is missing from supporting evidence"
-                elif strict_claims:
-                    support_score = jaccard(
-                        content_tokens(claim.text),
-                        content_tokens(" ".join(normalized_evidence)),
+                else:
+                    strong_terms = detect_overstatement(
+                        claim.text,
+                        " ".join(normalized_evidence),
                     )
-                    if support_score < 0.2:
-                        reason = "claim has low lexical overlap with evidence"
+                    if strong_terms:
+                        reason = (
+                            "claim wording is stronger than supporting evidence: "
+                            + ", ".join(strong_terms)
+                        )
+                    elif strict_claims:
+                        support_score = jaccard(
+                            content_tokens(claim.text),
+                            content_tokens(" ".join(normalized_evidence)),
+                        )
+                        if support_score < 0.2:
+                            reason = "claim has low lexical overlap with evidence"
 
             payload = _claim_payload(claim)
             if reason is None:
@@ -156,6 +168,7 @@ def filter_verified_quotes(
     return filtered
 
 
+TIMESTAMP_MARKER_RE = re.compile(r"\[\s*\d+(?:\.\d+)?\s*-->\s*\d+(?:\.\d+)?\s*\]")
 QUOTED_SEGMENT_RE = re.compile(r'["“](.+?)["”]')
 QUOTE_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 

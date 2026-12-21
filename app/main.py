@@ -207,6 +207,27 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--summary-depth",
+        default=None,
+        choices=["concise", "standard", "detailed"],
+        help="Presentation depth for final notes (default: standard; env SUMMARY_DEPTH).",
+    )
+
+    parser.add_argument(
+        "--include-claim-ids",
+        action="store_true",
+        default=None,
+        help="Explicit debugging option: include internal claim IDs as HTML comments in final Markdown.",
+    )
+
+    parser.add_argument(
+        "--coverage-repair-attempts",
+        type=int,
+        default=None,
+        help="Bounded targeted section regeneration attempts for missing coverage (default: 1).",
+    )
+
+    parser.add_argument(
         "--fact-check",
         action="store_true",
         help="Enable optional external fact-checking of verifiable claims.",
@@ -265,6 +286,9 @@ def main() -> None:
             if args.factcheck_sources
             else None
         ),
+        summary_depth=args.summary_depth,
+        include_claim_ids=args.include_claim_ids,
+        coverage_repair_attempts=args.coverage_repair_attempts,
         cookies_from_browser=args.cookies_from_browser,
         cookies=args.cookies,
     )
@@ -274,8 +298,18 @@ def main() -> None:
     print(f"Transcript: {result.transcript.transcript_path}")
     print(f"Model     : {result.summary.model} ({result.summary.provider})")
     print(f"Notes     : {result.summary.output_path}")
+    if result.summary.coverage_path:
+        print(f"Coverage  : {result.summary.coverage_path}")
+    if result.summary.provenance_path:
+        print(f"Provenance: {result.summary.provenance_path}")
     if result.summary.metrics.get("factcheck_file"):
         print(f"FactCheck : {result.summary.metrics['factcheck_file']}")
+    if result.summary.validation_report:
+        gates = result.summary.validation_report.get("quality_gates", {})
+        if gates:
+            unresolved = result.summary.validation_report.get("unresolved_issues", [])
+            status = "passed" if not unresolved else f"{len(unresolved)} unresolved gate(s)"
+            print(f"Quality   : {status}")
     if result.summary.warnings:
         for warning in result.summary.warnings:
             print(f"Warning   : {warning}")

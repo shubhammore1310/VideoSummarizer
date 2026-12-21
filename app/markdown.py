@@ -32,6 +32,7 @@ INTERNAL_ID_LINE_RE = re.compile(
     r"^\s*[-*]\s*(?:\*\*)?(?:chunk id|source chunk ids?)(?:\*\*)?\s*:",
     re.IGNORECASE,
 )
+CLAIM_COMMENT_RE = re.compile(r"\s*<!--\s*claims?\s*:.*?-->", re.IGNORECASE)
 
 
 @dataclass
@@ -338,6 +339,7 @@ def fix_markdown(
     required_sections: list[str] | None = None,
     has_ocr: bool = False,
     is_truncated: bool = False,
+    include_claim_ids: bool = False,
 ) -> tuple[str, MarkdownValidation]:
     raw = strip_code_fence(text or "")
     lines: list[str] = []
@@ -350,6 +352,8 @@ def fix_markdown(
             continue
 
         if not in_fence:
+            if not include_claim_ids:
+                line = CLAIM_COMMENT_RE.sub("", line).rstrip()
             if INTERNAL_ID_LINE_RE.match(line):
                 continue
 
@@ -473,9 +477,13 @@ def render_final_document(
     document,
     *,
     has_ocr: bool = False,
+    include_claim_ids: bool = False,
 ) -> str:
     """Deterministically render a validated FinalDocument into Markdown."""
 
+    from quality import deduplicate_document_repetition
+
+    document, _ = deduplicate_document_repetition(document)
     sections: list[tuple[str, list[str]]] = []
     title = " ".join(str(getattr(document, "title", "")).split()).strip() or "Video Summary"
 
@@ -500,7 +508,11 @@ def render_final_document(
             continue
         seen_insights.add(key)
         insight_lines.append(
-            line + _render_source_comment(insight.source_claim_ids)
+            line + (
+                _render_source_comment(insight.source_claim_ids)
+                if include_claim_ids
+                else ""
+            )
         )
     if insight_lines:
         sections.append(("Key Insights", insight_lines))
@@ -538,7 +550,7 @@ def render_final_document(
             if index:
                 block_lines.append("")
             block_lines.append(content)
-        if sources:
+        if sources and include_claim_ids:
             block_lines.append("")
             block_lines.append(_render_source_comment(sources).strip())
         detailed_blocks.append("\n".join(block_lines))
@@ -551,14 +563,38 @@ def render_final_document(
         if not claim:
             continue
         explanation = " ".join(str(item.explanation).split()).strip()
+        study_details = " ".join(str(getattr(item, "study_details", "")).split()).strip()
+        qualification = " ".join(str(getattr(item, "qualification", "")).split()).strip()
+        limitations = [
+            " ".join(str(value).split()).strip()
+            for value in (getattr(item, "limitations", []) or [])
+            if str(value).strip()
+        ]
+        attribution_raw = " ".join(
+            str(getattr(item, "attribution", "speaker") or "speaker").split()
+        ).strip().lower()
+        label = (
+            "Research finding reported in video"
+            if attribution_raw in {"research", "research_finding", "study"}
+            else "Speaker-reported claim"
+            if attribution_raw not in {"video", "title"}
+            else "Claim reported in video"
+        )
         suffix_parts: list[str] = []
         if item.timestamp is not None:
             suffix_parts.append(f"timestamp {float(item.timestamp):.2f}s")
         suffix = f" ({', '.join(suffix_parts)})" if suffix_parts else ""
-        line = f"- **Speaker claim:** {claim}{suffix}"
+        line = f"- **{label}:** {claim}{suffix}"
         if explanation:
             line += f" — {explanation}"
-        line += _render_source_comment(item.source_claim_ids)
+        if study_details:
+            line += f" Study/context: {study_details}"
+        if limitations:
+            line += " Limitations: " + "; ".join(limitations)
+        if qualification:
+            line += f" Qualification: {qualification}"
+        if include_claim_ids:
+            line += _render_source_comment(item.source_claim_ids)
         scientific_lines.append(line)
     if scientific_lines:
         sections.append(("Scientific Claims and Statistics", scientific_lines))
@@ -580,12 +616,15 @@ def render_final_document(
         if key in seen_quotes:
             continue
         seen_quotes.add(key)
-        line = f'- "{text}"'
-        if quote.speaker:
-            line += f" — {quote.speaker}"
-        if quote.timestamp is not None:
-            line += f" (timestamp {float(quote.timestamp):.2f}s)"
-        line += _render_source_comment(quote.source_claim_ids)
+        speaker = " ".join(str(quote.speaker).split()).strip() if quote.speaker else "Speaker"
+        timestamp = (
+            f"{float(quote.timestamp):.2f}s"
+            if quote.timestamp is not None
+            else "unknown"
+        )
+        line = f'- "{text}" — {speaker} (timestamp {timestamp})'
+        if include_claim_ids:
+            line += _render_source_comment(quote.source_claim_ids)
         quote_lines.append(line)
     if quote_lines:
         sections.append(("Important Quotes", quote_lines))
